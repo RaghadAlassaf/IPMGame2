@@ -1,0 +1,511 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>IPM Game Web</title>
+
+<style>
+body {
+margin: 0;
+font-family: Arial;
+background: linear-gradient(180deg,#120a3a,#1b0f55);
+color: white;
+text-align: center;
+direction: ltr;
+}
+
+/* ---------------- MENU ---------------- */
+#menu {
+display: flex;
+flex-direction: column;
+justify-content: center;
+align-items: center;
+height: 100vh;
+}
+
+.logo-img {
+width: 160px;
+height: auto;
+margin-bottom: 15px;
+}
+
+.logo {
+font-size: 70px;
+color: #b45cff;
+font-weight: bold;
+text-shadow: 0 0 20px #b45cff;
+}
+
+.sub {
+color: #00ffe5;
+margin-bottom: 30px;
+font-size: 18px;
+}
+
+input {
+padding: 12px;
+width: 220px;
+border-radius: 12px;
+border: none;
+text-align: center;
+margin-bottom: 10px;
+}
+
+button {
+padding: 12px 30px;
+background: #00ffe5;
+border: none;
+border-radius: 15px;
+font-weight: bold;
+cursor: pointer;
+box-shadow: 0 0 15px #00ffe5;
+transition: 0.2s;
+}
+button:hover{
+transform: scale(1.05);
+}
+
+/* ---------------- GAME ---------------- */
+#game {
+display: none;
+height: 100vh;
+justify-content: center;
+align-items: center;
+}
+
+canvas {
+background: #1a123f;
+border: 3px solid #b45cff;
+box-shadow: 0 0 20px #b45cff;
+}
+
+/* ---------------- GAME OVER ---------------- */
+#gameover {
+display: none;
+height: 100vh;
+flex-direction: column;
+justify-content: center;
+align-items: center;
+direction: ltr;
+}
+</style>
+</head>
+
+<body>
+
+<!-- MENU -->
+<div id="menu">
+<img src="logo.png.jpeg" class="logo-img" alt="Logo">
+<div class="logo">IPM GAME</div>
+<div class="sub">Manufacturing Club Edition</div>
+
+<input id="nameInput" placeholder="Enter your name">
+<button onclick="startGame()">START GAME</button>
+</div>
+
+<!-- GAME -->
+<div id="game">
+<canvas id="c" width="1000" height="400"></canvas>
+</div>
+
+<!-- GAME OVER -->
+<div id="gameover">
+<h1 style="color:#b45cff">GAME OVER</h1>
+<h2 id="scoreText"></h2>
+
+<div>
+<button onclick="restart()">Play Again</button>
+<button onclick="newPlayer()">New Player</button>
+</div>
+
+<h3 style="color:#00ffe5">🏆 TOP 3</h3>
+<div id="leaderboard"></div>
+</div>
+
+<script>
+
+// ---------------- VARIABLES ----------------
+let canvas = document.getElementById("c");
+let ctx = canvas.getContext("2d");
+
+let player, obstacles, score, speed, name;
+let gameRunning = false;
+let holdJump = false;
+
+let groundY = 330;
+let gravity = 0.8;
+let jumpPower = -15.8;
+
+let bodyH = 35;
+let legH = 10;
+
+let columnCooldown = 0;
+
+let board = JSON.parse(localStorage.getItem("leaderboard")) || [];
+
+// ---------------- START ----------------
+function startGame(){
+name = document.getElementById("nameInput").value || "Player";
+
+document.getElementById("menu").style.display = "none";
+document.getElementById("game").style.display = "flex";
+
+resetGame();
+gameRunning = true;
+loop();
+}
+
+// ---------------- RESET ----------------
+function resetGame(){
+player = {
+x: 60,
+y: groundY - bodyH - legH,
+w: 35,
+h: bodyH + legH,
+vy: 0,
+grounded: true
+};
+
+obstacles = [];
+score = 0;
+speed = 2.9;
+columnCooldown = 0;
+holdJump = false;
+
+spawnObstacle();
+}
+
+// ---------------- INPUT ----------------
+window.addEventListener("keydown", function(e){
+if(e.code === "Space" || e.key === " "){
+e.preventDefault();
+holdJump = true;
+jump();
+}
+});
+
+window.addEventListener("keyup", function(e){
+if(e.code === "Space" || e.key === " "){
+e.preventDefault();
+holdJump = false;
+}
+});
+
+function jump(){
+if(player.grounded){
+player.vy = jumpPower;
+player.grounded = false;
+}
+}
+
+// ---------------- LOOP ----------------
+function loop(){
+if(!gameRunning) return;
+
+update();
+draw();
+
+requestAnimationFrame(loop);
+}
+
+// ---------------- UPDATE ----------------
+function update(){
+
+player.vy += gravity;
+player.y += player.vy;
+
+player.grounded = false;
+
+if(player.y + player.h >= groundY){
+player.y = groundY - player.h;
+player.vy = 0;
+player.grounded = true;
+}
+
+// إذا Space مضغوط باستمرار، ينط كل ما يلمس الأرض
+if(holdJump && player.grounded){
+jump();
+}
+
+for(let o of obstacles){
+o.x -= speed;
+}
+
+for(let o of obstacles){
+if(!o.passed && o.x + o.w < player.x){
+score++;
+o.passed = true;
+}
+}
+
+obstacles = obstacles.filter(o => o.x + o.w > -100);
+
+if(obstacles.length === 0 || getLastObstacleX() < 620){
+spawnObstacle();
+}
+
+speed += 0.001;
+
+checkCollision();
+}
+
+function getLastObstacleX(){
+let lastX = 0;
+
+for(let o of obstacles){
+if(o.x > lastX){
+lastX = o.x;
+}
+}
+
+return lastX;
+}
+
+// ---------------- SPAWN ----------------
+function spawnObstacle(){
+
+let startX = 1000;
+
+if(columnCooldown > 0){
+columnCooldown--;
+}
+
+let canSpawnColumns = columnCooldown === 0;
+let type = Math.floor(Math.random() * 3);
+
+if(type === 2 && canSpawnColumns){
+addColumns(startX);
+columnCooldown = 2;
+} else {
+addNormalObstacle(startX);
+}
+}
+
+function addColumns(startX){
+
+let colW = 55;
+let heights = [60, 90, 120];
+let xPositions = [startX, startX + 180, startX + 380];
+
+for(let i = 0; i < heights.length; i++){
+obstacles.push({
+type: "column",
+x: xPositions[i],
+y: groundY - heights[i],
+w: colW,
+h: heights[i],
+passed: false
+});
+}
+}
+
+function addNormalObstacle(startX){
+
+let type = Math.floor(Math.random() * 2);
+
+if(type === 0){
+obstacles.push({
+type: "block",
+x: startX,
+y: groundY - 50,
+w: 50,
+h: 50,
+passed: false
+});
+} else {
+obstacles.push({
+type: "spike",
+x: startX,
+y: groundY - 45,
+w: 50,
+h: 45,
+passed: false
+});
+}
+}
+
+// ---------------- COLLISION ----------------
+function checkCollision(){
+
+for(let o of obstacles){
+
+let hit =
+player.x < o.x + o.w &&
+player.x + player.w > o.x &&
+player.y < o.y + o.h &&
+player.y + player.h > o.y;
+
+if(hit){
+
+if(o.type === "column"){
+
+let playerBottom = player.y + player.h;
+let previousBottom = playerBottom - player.vy;
+
+let landingFromTop =
+previousBottom <= o.y + 6 &&
+player.vy >= 0;
+
+if(landingFromTop){
+player.y = o.y - player.h;
+player.vy = 0;
+player.grounded = true;
+} else {
+gameOver();
+}
+
+} else {
+gameOver();
+}
+
+}
+}
+}
+
+// ---------------- DRAW ----------------
+function draw(){
+
+ctx.clearRect(0,0,1000,400);
+
+// background grid
+ctx.strokeStyle = "#2a1a70";
+for(let x=0;x<1000;x+=50){
+ctx.beginPath();
+ctx.moveTo(x,0);
+ctx.lineTo(x,400);
+ctx.stroke();
+}
+
+// ground
+ctx.fillStyle="#00ffe5";
+ctx.fillRect(0,groundY,1000,5);
+
+// player
+drawPlayer();
+
+// obstacles
+for(let o of obstacles){
+if(o.type === "spike"){
+drawSpike(o);
+} else {
+drawRectObstacle(o);
+}
+}
+
+// score
+ctx.fillStyle="white";
+ctx.font="16px Arial";
+ctx.fillText("Score: "+score,20,20);
+}
+
+function drawPlayer(){
+
+let t = Date.now() / 100;
+
+let bodyY = player.y;
+let legsY = player.y + bodyH;
+
+// جسم الشخصية
+ctx.fillStyle="#00ffe5";
+ctx.fillRect(player.x, bodyY, player.w, bodyH);
+
+// إطار
+ctx.strokeStyle="white";
+ctx.strokeRect(player.x, bodyY, player.w, bodyH);
+
+// عيون تتحرك خفيف
+ctx.fillStyle="black";
+let eyeOffset = Math.sin(t) * 2;
+ctx.fillRect(player.x+8+eyeOffset, bodyY+10, 5, 5);
+ctx.fillRect(player.x+20+eyeOffset, bodyY+10, 5, 5);
+
+// رجلين تتحرك وتبان فوق الخط
+let legMove = Math.sin(t * 5) * 3;
+
+ctx.fillStyle="#00ffe5";
+ctx.fillRect(player.x+5, legsY, 6, legH + legMove);
+ctx.fillRect(player.x+player.w-11, legsY, 6, legH - legMove);
+}
+
+function drawRectObstacle(o){
+ctx.fillStyle="#b45cff";
+ctx.fillRect(o.x,o.y,o.w,o.h);
+}
+
+function drawSpike(o){
+ctx.fillStyle="#b45cff";
+
+ctx.beginPath();
+ctx.moveTo(o.x, groundY);
+ctx.lineTo(o.x + o.w / 2, groundY - o.h);
+ctx.lineTo(o.x + o.w, groundY);
+ctx.closePath();
+ctx.fill();
+}
+
+// ---------------- GAME OVER ----------------
+function gameOver(){
+
+gameRunning = false;
+holdJump = false;
+
+saveScore();
+
+document.getElementById("game").style.display = "none";
+document.getElementById("gameover").style.display = "flex";
+
+document.getElementById("scoreText").innerText =
+name + " Score: " + score;
+
+showBoard();
+}
+
+// ---------------- SAVE ----------------
+function saveScore(){
+
+let found = board.find(p=>p.name===name);
+
+if(found){
+if(score > found.score){
+found.score = score;
+}
+} else {
+board.push({name:name, score:score});
+}
+
+localStorage.setItem("leaderboard", JSON.stringify(board));
+}
+
+// ---------------- BOARD ----------------
+function showBoard(){
+
+board.sort((a,b)=>b.score-a.score);
+
+let html = "";
+
+for(let i=0;i<Math.min(3,board.length);i++){
+html += `<p>${i+1}. ${board[i].name} - ${board[i].score}</p>`;
+}
+
+document.getElementById("leaderboard").innerHTML = html;
+}
+
+// ---------------- RESTART ----------------
+function restart(){
+document.getElementById("gameover").style.display="none";
+document.getElementById("game").style.display="flex";
+
+resetGame();
+gameRunning = true;
+loop();
+}
+
+// ---------------- NEW PLAYER ----------------
+function newPlayer(){
+location.reload();
+}
+
+</script>
+
+</body>
+</html>
